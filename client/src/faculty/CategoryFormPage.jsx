@@ -136,9 +136,7 @@ export default function CategoryFormPage() {
 
     setUploadingEntryId(entryId);
     try {
-      const { data } = await facultyApi.post(`/categories/${categoryId}/upload`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      const { data } = await facultyApi.post(`/categories/${categoryId}/upload`, formData);
       const newDocs = data.documents || [];
       setDocuments((prev) => [...prev, ...newDocs]);
       setEntries((prev) =>

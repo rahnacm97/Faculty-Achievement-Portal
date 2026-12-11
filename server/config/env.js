@@ -14,12 +14,13 @@ const env = {
   adminName: (process.env.ADMIN_NAME || 'Portal Administrator').trim(),
   adminEmail: (process.env.ADMIN_EMAIL || 'admin@college.edu').trim().toLowerCase(),
   adminPassword: (process.env.ADMIN_PASSWORD || 'Admin@2026!ChangeMe').trim(),
-  storageProvider: process.env.STORAGE_PROVIDER || 'local',
+  storageProvider: (process.env.STORAGE_PROVIDER || 'local').trim().toLowerCase(),
   maxFileSizeMb: Number(process.env.MAX_FILE_SIZE_MB) || 10,
   cloudinary: {
-    cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
-    apiKey: process.env.CLOUDINARY_API_KEY || '',
-    apiSecret: process.env.CLOUDINARY_API_SECRET || '',
+    url: (process.env.CLOUDINARY_URL || '').trim(),
+    cloudName: (process.env.CLOUDINARY_CLOUD_NAME || '').trim(),
+    apiKey: (process.env.CLOUDINARY_API_KEY || '').trim(),
+    apiSecret: (process.env.CLOUDINARY_API_SECRET || '').trim(),
   },
   smtp: {
     host: process.env.SMTP_HOST || '',

@@ -365,17 +365,19 @@ exports.downloadAdminDocument = async (req, res, next) => {
       return res.status(404).json({ message: 'Document not found.' });
     }
 
-    if (doc.storageProvider === 'cloudinary') {
-      return res.redirect(doc.storagePath);
-    }
-
-    const stream = await getFileStream(doc);
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
     res.setHeader('Content-Type', doc.fileType);
     res.setHeader(
       'Content-Disposition',
       `${disposition}; filename="${encodeURIComponent(doc.originalFileName)}"`
     );
+
+    if (doc.storageProvider === 'cloudinary') {
+      const buffer = await getFileBuffer(doc);
+      return res.send(buffer);
+    }
+
+    const stream = await getFileStream(doc);
     stream.pipe(res);
   } catch (err) {
     next(err);

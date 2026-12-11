@@ -7,20 +7,29 @@ const env = require('../config/env');
 
 const UPLOADS_ROOT = path.resolve(__dirname, '../uploads');
 
-if (env.storageProvider === 'cloudinary' && env.cloudinary.cloudName) {
+function isCloudinaryConfigured() {
+  if (env.storageProvider !== 'cloudinary') return false;
+  if (env.cloudinary.url) return true;
+  return Boolean(env.cloudinary.cloudName && env.cloudinary.apiKey && env.cloudinary.apiSecret);
+}
+
+if (isCloudinaryConfigured() && !env.cloudinary.url) {
   cloudinary.config({
     cloud_name: env.cloudinary.cloudName,
     api_key: env.cloudinary.apiKey,
     api_secret: env.cloudinary.apiSecret,
+    secure: true,
   });
 }
 
 function sanitizeSegment(value = 'unknown') {
-  return String(value)
-    .trim()
-    .replace(/[–—]/g, '-')
-    .replace(/[^a-zA-Z0-9._-]+/g, '_')
-    .replace(/^_+|_+$/g, '') || 'unknown';
+  return (
+    String(value)
+      .trim()
+      .replace(/[–—]/g, '-')
+      .replace(/[^a-zA-Z0-9._-]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'unknown'
+  );
 }
 
 async function saveFile({ buffer, originalName, mimeType, yearLabel, semesterLabel, facultyCode, categorySlug }) {
@@ -34,18 +43,35 @@ async function saveFile({ buffer, originalName, mimeType, yearLabel, semesterLab
     sanitizeSegment(categorySlug)
   );
 
-  if (env.storageProvider === 'cloudinary' && env.cloudinary.cloudName) {
-    const resourceType = mimeType === 'application/pdf' ? 'raw' : 'image';
+  if (env.storageProvider === 'cloudinary') {
+    if (!isCloudinaryConfigured()) {
+      const err = new Error(
+        'Cloudinary storage is enabled, but CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET (or CLOUDINARY_URL) are not set.'
+      );
+      err.statusCode = 500;
+      throw err;
+    }
+
+    const isPdf = mimeType === 'application/pdf';
+    const resourceType = isPdf ? 'raw' : 'image';
     const folder = `faculty_achievements/${relFolder.replace(/\\/g, '/')}`;
+    const publicId = isPdf ? storedFileName : path.basename(storedFileName, ext);
+
     const result = await new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
         {
           folder,
-          public_id: path.basename(storedFileName, ext),
+          public_id: publicId,
           resource_type: resourceType,
-          type: 'authenticated',
         },
-        (error, res) => (error ? reject(error) : resolve(res))
+        (error, res) => {
+          if (error) {
+            const wrapped = new Error(error.message || 'Cloudinary upload failed');
+            wrapped.statusCode = error.http_code && error.http_code >= 400 ? error.http_code : 502;
+            return reject(wrapped);
+          }
+          resolve(res);
+        }
       );
       stream.end(buffer);
     });
@@ -90,7 +116,17 @@ async function getFileStream(doc) {
     await fsp.access(absPath, fs.constants.R_OK);
     return fs.createReadStream(absPath);
   }
-  throw new Error('Remote cloudinary stream should be fetched via signed URL');
+  throw new Error('Remote cloudinary stream should be fetched via getFileBuffer');
+}
+
+function getSignedCloudinaryUrl(doc) {
+  if (!doc.cloudinaryPublicId) return doc.storagePath;
+  const resourceType = doc.fileType === 'application/pdf' ? 'raw' : 'image';
+  return cloudinary.url(doc.cloudinaryPublicId, {
+    resource_type: resourceType,
+    sign_url: true,
+    secure: true,
+  });
 }
 
 async function getFileBuffer(doc) {
@@ -98,19 +134,28 @@ async function getFileBuffer(doc) {
     const absPath = resolveLocalAbsolutePath(doc.storagePath);
     return fsp.readFile(absPath);
   }
-  const res = await fetch(doc.storagePath);
-  if (!res.ok) throw new Error('Failed to retrieve remote file');
-  const arr = await res.arrayBuffer();
-  return Buffer.from(arr);
+
+  const urlsToTry = [doc.storagePath, getSignedCloudinaryUrl(doc)].filter(Boolean);
+  let lastStatus = 500;
+  for (const url of urlsToTry) {
+    const res = await fetch(url);
+    if (res.ok) {
+      const arr = await res.arrayBuffer();
+      return Buffer.from(arr);
+    }
+    lastStatus = res.status;
+  }
+  throw new Error(`Failed to retrieve remote file (status ${lastStatus})`);
 }
 
 async function deleteFile(doc) {
   if (doc.storageProvider === 'cloudinary' && doc.cloudinaryPublicId) {
     const resourceType = doc.fileType === 'application/pdf' ? 'raw' : 'image';
-    await cloudinary.uploader.destroy(doc.cloudinaryPublicId, {
-      resource_type: resourceType,
-      type: 'authenticated',
-    }).catch(() => {});
+    await cloudinary.uploader
+      .destroy(doc.cloudinaryPublicId, {
+        resource_type: resourceType,
+      })
+      .catch(() => {});
     return;
   }
 
@@ -133,4 +178,3 @@ module.exports = {
   getFileBuffer,
   deleteFile,
 };
-

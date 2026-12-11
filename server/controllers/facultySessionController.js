@@ -4,7 +4,7 @@ const CollectionSession = require('../models/CollectionSession');
 const UploadedDocument = require('../models/UploadedDocument');
 const ReviewHistory = require('../models/ReviewHistory');
 const { validateCategoryEntries, summarizeEntry } = require('../utils/categoryDefinitions');
-const { saveFile, getFileStream, deleteFile } = require('../services/storageService');
+const { saveFile, getFileStream, getFileBuffer, deleteFile } = require('../services/storageService');
 const { signFacultySessionToken } = require('../utils/tokens');
 
 const EDITABLE_STATUSES = new Set(['Not Started', 'Draft', 'Rejected']);
@@ -394,14 +394,14 @@ exports.uploadCategoryDocuments = async (req, res, next) => {
         buffer: file.buffer,
         originalName: file.originalname,
         mimeType: file.mimetype,
-        yearLabel: session.academicYearId.yearLabel,
-        semesterLabel: session.semesterId.semesterLabel,
-        facultyCode: session.facultyId.facultyId,
-        categorySlug: achievement.categoryId.slug,
+        yearLabel: session.academicYearId?.yearLabel || 'year',
+        semesterLabel: session.semesterId?.semesterLabel || 'semester',
+        facultyCode: session.facultyId?.facultyId || session.facultySnapshot?.facultyId || 'faculty',
+        categorySlug: achievement.categoryId?.slug || 'category',
       });
 
       const doc = await UploadedDocument.create({
-        facultyId: session.facultyId._id,
+        facultyId: session.facultyId?._id || session.facultyId,
         collectionSessionId: session._id,
         achievementId: achievement._id,
         categoryId: achievement.categoryId._id,
@@ -484,17 +484,19 @@ exports.downloadDocument = async (req, res, next) => {
       return res.status(404).json({ message: 'Document not found.' });
     }
 
-    if (doc.storageProvider === 'cloudinary') {
-      return res.redirect(doc.storagePath);
-    }
-
-    const stream = await getFileStream(doc);
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
     res.setHeader('Content-Type', doc.fileType);
     res.setHeader(
       'Content-Disposition',
       `${disposition}; filename="${encodeURIComponent(doc.originalFileName)}"`
     );
+
+    if (doc.storageProvider === 'cloudinary') {
+      const buffer = await getFileBuffer(doc);
+      return res.send(buffer);
+    }
+
+    const stream = await getFileStream(doc);
     stream.pipe(res);
   } catch (err) {
     next(err);
