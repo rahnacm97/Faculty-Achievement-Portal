@@ -52,21 +52,20 @@ async function saveFile({ buffer, originalName, mimeType, yearLabel, semesterLab
       throw err;
     }
 
-    const isPdf = mimeType === 'application/pdf';
-    const resourceType = isPdf ? 'raw' : 'image';
     const folder = `faculty_achievements/${relFolder.replace(/\\/g, '/')}`;
-    const publicId = isPdf ? storedFileName : path.basename(storedFileName, ext);
+    const publicId = path.basename(storedFileName, ext);
 
     const result = await new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
         {
           folder,
           public_id: publicId,
-          resource_type: resourceType,
+          resource_type: 'auto',
         },
         (error, res) => {
           if (error) {
-            const wrapped = new Error(error.message || 'Cloudinary upload failed');
+            console.error('[Cloudinary Upload Error]', error);
+            const wrapped = new Error(`Cloudinary error: ${error.message || 'Upload failed'}`);
             wrapped.statusCode = error.http_code && error.http_code >= 400 ? error.http_code : 502;
             return reject(wrapped);
           }
@@ -119,9 +118,14 @@ async function getFileStream(doc) {
   throw new Error('Remote cloudinary stream should be fetched via getFileBuffer');
 }
 
+function detectCloudinaryResourceType(doc) {
+  if (doc.storagePath && doc.storagePath.includes('/raw/')) return 'raw';
+  return 'image';
+}
+
 function getSignedCloudinaryUrl(doc) {
   if (!doc.cloudinaryPublicId) return doc.storagePath;
-  const resourceType = doc.fileType === 'application/pdf' ? 'raw' : 'image';
+  const resourceType = detectCloudinaryResourceType(doc);
   return cloudinary.url(doc.cloudinaryPublicId, {
     resource_type: resourceType,
     sign_url: true,
@@ -150,7 +154,7 @@ async function getFileBuffer(doc) {
 
 async function deleteFile(doc) {
   if (doc.storageProvider === 'cloudinary' && doc.cloudinaryPublicId) {
-    const resourceType = doc.fileType === 'application/pdf' ? 'raw' : 'image';
+    const resourceType = detectCloudinaryResourceType(doc);
     await cloudinary.uploader
       .destroy(doc.cloudinaryPublicId, {
         resource_type: resourceType,

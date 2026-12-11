@@ -10,6 +10,9 @@ const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware'
 
 const app = express();
 
+// Trust first reverse proxy (Render, Vercel, Nginx) so express-rate-limit reads X-Forwarded-For accurately
+app.set('trust proxy', 1);
+
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
