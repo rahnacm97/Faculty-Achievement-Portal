@@ -11,9 +11,9 @@ const env = {
   jwtAdminSecret: process.env.JWT_ADMIN_SECRET || 'dev_admin_secret_change_me',
   jwtFacultySecret: process.env.JWT_FACULTY_SECRET || 'dev_faculty_secret_change_me',
   captchaSecret: process.env.CAPTCHA_SECRET || 'dev_captcha_secret_change_me',
-  adminName: process.env.ADMIN_NAME || 'Portal Administrator',
-  adminEmail: process.env.ADMIN_EMAIL || 'admin@college.edu',
-  adminPassword: process.env.ADMIN_PASSWORD || 'Admin@2026!ChangeMe',
+  adminName: (process.env.ADMIN_NAME || 'Portal Administrator').trim(),
+  adminEmail: (process.env.ADMIN_EMAIL || 'admin@college.edu').trim().toLowerCase(),
+  adminPassword: (process.env.ADMIN_PASSWORD || 'Admin@2026!ChangeMe').trim(),
   storageProvider: process.env.STORAGE_PROVIDER || 'local',
   maxFileSizeMb: Number(process.env.MAX_FILE_SIZE_MB) || 10,
   cloudinary: {

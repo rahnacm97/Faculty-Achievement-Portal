@@ -1,3 +1,5 @@
+process.env.STORAGE_PROVIDER = 'local';
+
 const assert = require('assert');
 const http = require('http');
 const crypto = require('crypto');

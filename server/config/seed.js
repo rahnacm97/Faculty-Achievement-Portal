@@ -59,16 +59,39 @@ async function seedInitialData() {
     );
   }
 
-  // 5. Seed initial Admin account if none exists
-  const adminCount = await Admin.countDocuments();
-  if (adminCount === 0) {
-    const passwordHash = await bcrypt.hash(env.adminPassword, 12);
-    await Admin.create({
-      name: env.adminName,
-      email: env.adminEmail.toLowerCase(),
-      passwordHash,
-      role: 'super_admin',
-    });
+  // 5. Seed or sync Admin account from environment variables
+  const hasExplicitEnvAdmin = Boolean(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD);
+  if (hasExplicitEnvAdmin) {
+    const existingEnvAdmin = await Admin.findOne({ email: env.adminEmail }).select('+passwordHash');
+    if (!existingEnvAdmin) {
+      const passwordHash = await bcrypt.hash(env.adminPassword, 12);
+      await Admin.create({
+        name: env.adminName,
+        email: env.adminEmail,
+        passwordHash,
+        role: 'super_admin',
+      });
+    } else {
+      const matches = await bcrypt.compare(env.adminPassword, existingEnvAdmin.passwordHash);
+      if (!matches || existingEnvAdmin.name !== env.adminName) {
+        existingEnvAdmin.name = env.adminName;
+        if (!matches) {
+          existingEnvAdmin.passwordHash = await bcrypt.hash(env.adminPassword, 12);
+        }
+        await existingEnvAdmin.save();
+      }
+    }
+  } else {
+    const adminCount = await Admin.countDocuments();
+    if (adminCount === 0) {
+      const passwordHash = await bcrypt.hash(env.adminPassword, 12);
+      await Admin.create({
+        name: env.adminName,
+        email: env.adminEmail,
+        passwordHash,
+        role: 'super_admin',
+      });
+    }
   }
 }
 

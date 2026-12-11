@@ -18,7 +18,7 @@ app.use(
 
 app.use(
   cors({
-    origin: env.clientOrigin.split(',').map((o) => o.trim()),
+    origin: env.clientOrigin.split(',').map((o) => o.trim().replace(/\/+$/, '')),
     credentials: true,
     exposedHeaders: ['Content-Disposition'],
   })
