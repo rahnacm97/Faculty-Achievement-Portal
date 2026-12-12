@@ -117,40 +117,66 @@ async function saveFile({ buffer, originalName, mimeType, yearLabel, semesterLab
   }
 
   if (provider === 'cloudinary') {
-    if (isCloudinaryConfigured() && ensureCloudinaryConfig()) {
+    const creds = resolveCloudinaryCredentials();
+    if (isCloudinaryConfigured() && creds && ensureCloudinaryConfig()) {
       const folder = `faculty_achievements/${relFolder.replace(/\\/g, '/')}`;
       const isPdf = mimeType === 'application/pdf';
       const uploadAttempts = isPdf
         ? [
-            { resourceType: 'auto', publicId: path.basename(storedFileName, ext) },
             { resourceType: 'raw', publicId: storedFileName },
+            { resourceType: 'auto', publicId: path.basename(storedFileName, ext) },
           ]
         : [{ resourceType: 'image', publicId: path.basename(storedFileName, ext) }];
 
       let lastError = null;
       for (const attempt of uploadAttempts) {
         try {
-          const result = await new Promise((resolve, reject) => {
-            const stream = cloudinary.uploader.upload_stream(
-              {
-                folder,
-                public_id: attempt.publicId,
-                resource_type: attempt.resourceType,
-              },
-              (error, res) => {
-                if (error) return reject(error);
-                resolve(res);
-              }
-            );
-            stream.end(buffer);
-          });
+          const timestamp = Math.floor(Date.now() / 1000);
+          const paramsToSign = {
+            folder,
+            public_id: attempt.publicId,
+            timestamp,
+          };
+          const signature = cloudinary.utils.api_sign_request(paramsToSign, creds.apiSecret);
+
+          const form = new FormData();
+          form.append('file', new Blob([buffer], { type: mimeType || 'application/octet-stream' }), originalName || storedFileName);
+          form.append('api_key', creds.apiKey);
+          form.append('timestamp', String(timestamp));
+          form.append('signature', signature);
+          form.append('folder', folder);
+          form.append('public_id', attempt.publicId);
+
+          const uploadRes = await fetch(
+            `https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName)}/${attempt.resourceType}/upload`,
+            {
+              method: 'POST',
+              body: form,
+            }
+          );
+
+          const rawText = await uploadRes.text();
+          let data = null;
+          try {
+            data = JSON.parse(rawText);
+          } catch {
+            data = { rawText };
+          }
+
+          if (!uploadRes.ok) {
+            throw {
+              http_code: uploadRes.status,
+              resourceType: attempt.resourceType,
+              message: data?.error?.message || rawText.slice(0, 300),
+            };
+          }
 
           return {
             storedFileName,
             fileExtension: ext.replace('.', ''),
             storageProvider: 'cloudinary',
-            storagePath: result.secure_url,
-            cloudinaryPublicId: result.public_id,
+            storagePath: data.secure_url,
+            cloudinaryPublicId: data.public_id,
           };
         } catch (error) {
           lastError = error;
