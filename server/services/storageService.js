@@ -1,6 +1,7 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
 const cloudinary = require('cloudinary').v2;
 const env = require('../config/env');
@@ -22,6 +23,15 @@ if (isCloudinaryConfigured() && !env.cloudinary.url) {
   });
 }
 
+function getGridFSBucket() {
+  if (!mongoose.connection || mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+    throw new Error('MongoDB connection is not ready for GridFS storage');
+  }
+  return new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
+    bucketName: 'uploads',
+  });
+}
+
 function sanitizeSegment(value = 'unknown') {
   return (
     String(value)
@@ -30,6 +40,25 @@ function sanitizeSegment(value = 'unknown') {
       .replace(/[^a-zA-Z0-9._-]+/g, '_')
       .replace(/^_+|_+$/g, '') || 'unknown'
   );
+}
+
+async function saveToGridFS({ buffer, storedFileName, mimeType, originalName, relFolder }) {
+  const bucket = getGridFSBucket();
+  const uploadStream = bucket.openUploadStream(storedFileName, {
+    contentType: mimeType,
+    metadata: {
+      originalName,
+      folder: relFolder.replace(/\\/g, '/'),
+    },
+  });
+
+  await new Promise((resolve, reject) => {
+    uploadStream.on('error', reject);
+    uploadStream.on('finish', resolve);
+    uploadStream.end(buffer);
+  });
+
+  return String(uploadStream.id);
 }
 
 async function saveFile({ buffer, originalName, mimeType, yearLabel, semesterLabel, facultyCode, categorySlug }) {
@@ -43,44 +72,62 @@ async function saveFile({ buffer, originalName, mimeType, yearLabel, semesterLab
     sanitizeSegment(categorySlug)
   );
 
-  if (env.storageProvider === 'cloudinary') {
-    if (!isCloudinaryConfigured()) {
-      const err = new Error(
-        'Cloudinary storage is enabled, but CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET (or CLOUDINARY_URL) are not set.'
-      );
-      err.statusCode = 500;
-      throw err;
-    }
+  const provider = (process.env.STORAGE_PROVIDER || env.storageProvider || 'local').trim().toLowerCase();
 
-    const folder = `faculty_achievements/${relFolder.replace(/\\/g, '/')}`;
-    const publicId = path.basename(storedFileName, ext);
-
-    const result = await new Promise((resolve, reject) => {
-      const stream = cloudinary.uploader.upload_stream(
-        {
-          folder,
-          public_id: publicId,
-          resource_type: 'auto',
-        },
-        (error, res) => {
-          if (error) {
-            console.error('[Cloudinary Upload Error]', error);
-            const wrapped = new Error(`Cloudinary error: ${error.message || 'Upload failed'}`);
-            wrapped.statusCode = error.http_code && error.http_code >= 400 ? error.http_code : 502;
-            return reject(wrapped);
-          }
-          resolve(res);
-        }
-      );
-      stream.end(buffer);
-    });
-
+  if (provider === 'gridfs') {
+    const fileId = await saveToGridFS({ buffer, storedFileName, mimeType, originalName, relFolder });
     return {
       storedFileName,
       fileExtension: ext.replace('.', ''),
-      storageProvider: 'cloudinary',
-      storagePath: result.secure_url,
-      cloudinaryPublicId: result.public_id,
+      storageProvider: 'gridfs',
+      storagePath: fileId,
+      cloudinaryPublicId: '',
+    };
+  }
+
+  if (provider === 'cloudinary') {
+    if (isCloudinaryConfigured()) {
+      const folder = `faculty_achievements/${relFolder.replace(/\\/g, '/')}`;
+      const publicId = path.basename(storedFileName, ext);
+
+      try {
+        const result = await new Promise((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            {
+              folder,
+              public_id: publicId,
+              resource_type: 'auto',
+            },
+            (error, res) => {
+              if (error) return reject(error);
+              resolve(res);
+            }
+          );
+          stream.end(buffer);
+        });
+
+        return {
+          storedFileName,
+          fileExtension: ext.replace('.', ''),
+          storageProvider: 'cloudinary',
+          storagePath: result.secure_url,
+          cloudinaryPublicId: result.public_id,
+        };
+      } catch (error) {
+        console.error('[Cloudinary Upload Error - Falling back to MongoDB GridFS]', error);
+      }
+    } else {
+      console.warn('[Storage] STORAGE_PROVIDER=cloudinary without valid credentials — using MongoDB GridFS');
+    }
+
+    // Automatic persistent fallback to MongoDB GridFS so uploads never fail on Render
+    const fileId = await saveToGridFS({ buffer, storedFileName, mimeType, originalName, relFolder });
+    return {
+      storedFileName,
+      fileExtension: ext.replace('.', ''),
+      storageProvider: 'gridfs',
+      storagePath: fileId,
+      cloudinaryPublicId: '',
     };
   }
 
@@ -110,6 +157,10 @@ function resolveLocalAbsolutePath(storagePath) {
 }
 
 async function getFileStream(doc) {
+  if (doc.storageProvider === 'gridfs') {
+    const bucket = getGridFSBucket();
+    return bucket.openDownloadStream(new mongoose.Types.ObjectId(doc.storagePath));
+  }
   if (doc.storageProvider === 'local') {
     const absPath = resolveLocalAbsolutePath(doc.storagePath);
     await fsp.access(absPath, fs.constants.R_OK);
@@ -134,6 +185,15 @@ function getSignedCloudinaryUrl(doc) {
 }
 
 async function getFileBuffer(doc) {
+  if (doc.storageProvider === 'gridfs') {
+    const stream = await getFileStream(doc);
+    const chunks = [];
+    for await (const chunk of stream) {
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  }
+
   if (doc.storageProvider === 'local') {
     const absPath = resolveLocalAbsolutePath(doc.storagePath);
     return fsp.readFile(absPath);
@@ -153,6 +213,16 @@ async function getFileBuffer(doc) {
 }
 
 async function deleteFile(doc) {
+  if (doc.storageProvider === 'gridfs' && doc.storagePath) {
+    try {
+      const bucket = getGridFSBucket();
+      await bucket.delete(new mongoose.Types.ObjectId(doc.storagePath));
+    } catch {
+      // Ignore if already removed
+    }
+    return;
+  }
+
   if (doc.storageProvider === 'cloudinary' && doc.cloudinaryPublicId) {
     const resourceType = detectCloudinaryResourceType(doc);
     await cloudinary.uploader

@@ -378,6 +378,7 @@ exports.downloadAdminDocument = async (req, res, next) => {
     }
 
     const stream = await getFileStream(doc);
+    stream.on('error', next);
     stream.pipe(res);
   } catch (err) {
     next(err);

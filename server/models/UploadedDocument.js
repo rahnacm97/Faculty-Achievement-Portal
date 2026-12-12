@@ -48,7 +48,7 @@ const uploadedDocumentSchema = new mongoose.Schema(
     },
     storageProvider: {
       type: String,
-      enum: ['local', 'cloudinary'],
+      enum: ['local', 'cloudinary', 'gridfs'],
       default: 'local',
     },
     storagePath: {

@@ -165,6 +165,33 @@ async function runTests() {
     });
     assert.strictEqual(dlFacultyRes.status, 200);
 
+    // Also verify MongoDB GridFS upload + download + delete
+    process.env.STORAGE_PROVIDER = 'gridfs';
+    const gridForm = new FormData();
+    gridForm.append('entryId', 'pub-1');
+    gridForm.append('files', new Blob([Buffer.from('%PDF-1.4 gridfs pdf')], { type: 'application/pdf' }), 'gridfs_paper.pdf');
+    const gridUpRes = await request(baseUrl, `/api/faculty/categories/${researchCat._id}/upload`, {
+      method: 'POST',
+      headers: { 'X-Session-Token': s2Token },
+      body: gridForm,
+    });
+    assert.strictEqual(gridUpRes.status, 201);
+    assert.strictEqual(gridUpRes.data.documents[0].storageProvider, 'gridfs');
+    const gridDocId = gridUpRes.data.documents[0]._id;
+
+    const gridDlRes = await request(baseUrl, `/api/faculty/documents/${gridDocId}/download`, {
+      headers: { 'X-Session-Token': s2Token },
+    });
+    assert.strictEqual(gridDlRes.status, 200);
+    assert.strictEqual(gridDlRes.data.toString('utf8'), '%PDF-1.4 gridfs pdf');
+
+    const gridDelRes = await request(baseUrl, `/api/faculty/documents/${gridDocId}`, {
+      method: 'DELETE',
+      headers: { 'X-Session-Token': s2Token },
+    });
+    assert.strictEqual(gridDelRes.status, 200);
+    process.env.STORAGE_PROVIDER = 'local';
+
     // Save 2 categories as drafts
     const draftFdp = await request(baseUrl, `/api/faculty/categories/${fdpCat._id}/draft`, {
       method: 'PUT',
