@@ -8,20 +8,51 @@ const env = require('../config/env');
 
 const UPLOADS_ROOT = path.resolve(__dirname, '../uploads');
 
-function isCloudinaryConfigured() {
-  if (env.storageProvider !== 'cloudinary') return false;
-  if (env.cloudinary.url) return true;
-  return Boolean(env.cloudinary.cloudName && env.cloudinary.apiKey && env.cloudinary.apiSecret);
+function parseCloudinaryUrl(rawUrl = '') {
+  const cleaned = String(rawUrl).trim().replace(/^CLOUDINARY_URL=/i, '');
+  const match = cleaned.match(/^cloudinary:\/\/([^:]+):([^@]+)@(.+)$/);
+  if (!match) return null;
+  return {
+    apiKey: match[1].trim(),
+    apiSecret: match[2].trim(),
+    cloudName: match[3].trim(),
+  };
 }
 
-if (isCloudinaryConfigured() && !env.cloudinary.url) {
+function resolveCloudinaryCredentials() {
+  if (env.cloudinary.cloudName && env.cloudinary.apiKey && env.cloudinary.apiSecret) {
+    return {
+      cloudName: env.cloudinary.cloudName,
+      apiKey: env.cloudinary.apiKey,
+      apiSecret: env.cloudinary.apiSecret,
+    };
+  }
+  if (env.cloudinary.url) {
+    return parseCloudinaryUrl(env.cloudinary.url);
+  }
+  return null;
+}
+
+function isCloudinaryConfigured() {
+  const provider = (process.env.STORAGE_PROVIDER || env.storageProvider || 'local').trim().toLowerCase();
+  if (provider !== 'cloudinary') return false;
+  const creds = resolveCloudinaryCredentials();
+  return Boolean(creds && creds.cloudName && creds.apiKey && creds.apiSecret);
+}
+
+function ensureCloudinaryConfig() {
+  const creds = resolveCloudinaryCredentials();
+  if (!creds) return false;
   cloudinary.config({
-    cloud_name: env.cloudinary.cloudName,
-    api_key: env.cloudinary.apiKey,
-    api_secret: env.cloudinary.apiSecret,
+    cloud_name: creds.cloudName,
+    api_key: creds.apiKey,
+    api_secret: creds.apiSecret,
     secure: true,
   });
+  return true;
 }
+
+ensureCloudinaryConfig();
 
 function getGridFSBucket() {
   if (!mongoose.connection || mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
@@ -86,36 +117,47 @@ async function saveFile({ buffer, originalName, mimeType, yearLabel, semesterLab
   }
 
   if (provider === 'cloudinary') {
-    if (isCloudinaryConfigured()) {
+    if (isCloudinaryConfigured() && ensureCloudinaryConfig()) {
       const folder = `faculty_achievements/${relFolder.replace(/\\/g, '/')}`;
-      const publicId = path.basename(storedFileName, ext);
+      const isPdf = mimeType === 'application/pdf';
+      const uploadAttempts = isPdf
+        ? [
+            { resourceType: 'auto', publicId: path.basename(storedFileName, ext) },
+            { resourceType: 'raw', publicId: storedFileName },
+          ]
+        : [{ resourceType: 'image', publicId: path.basename(storedFileName, ext) }];
 
-      try {
-        const result = await new Promise((resolve, reject) => {
-          const stream = cloudinary.uploader.upload_stream(
-            {
-              folder,
-              public_id: publicId,
-              resource_type: 'auto',
-            },
-            (error, res) => {
-              if (error) return reject(error);
-              resolve(res);
-            }
-          );
-          stream.end(buffer);
-        });
+      let lastError = null;
+      for (const attempt of uploadAttempts) {
+        try {
+          const result = await new Promise((resolve, reject) => {
+            const stream = cloudinary.uploader.upload_stream(
+              {
+                folder,
+                public_id: attempt.publicId,
+                resource_type: attempt.resourceType,
+              },
+              (error, res) => {
+                if (error) return reject(error);
+                resolve(res);
+              }
+            );
+            stream.end(buffer);
+          });
 
-        return {
-          storedFileName,
-          fileExtension: ext.replace('.', ''),
-          storageProvider: 'cloudinary',
-          storagePath: result.secure_url,
-          cloudinaryPublicId: result.public_id,
-        };
-      } catch (error) {
-        console.error('[Cloudinary Upload Error - Falling back to MongoDB GridFS]', error);
+          return {
+            storedFileName,
+            fileExtension: ext.replace('.', ''),
+            storageProvider: 'cloudinary',
+            storagePath: result.secure_url,
+            cloudinaryPublicId: result.public_id,
+          };
+        } catch (error) {
+          lastError = error;
+        }
       }
+
+      console.error('[Cloudinary Upload Error - Falling back to MongoDB GridFS]', lastError);
     } else {
       console.warn('[Storage] STORAGE_PROVIDER=cloudinary without valid credentials — using MongoDB GridFS');
     }
