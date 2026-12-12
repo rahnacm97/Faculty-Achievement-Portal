@@ -69,7 +69,7 @@ export default function CategoryFormPage() {
       if (existingEntries.length > 0) {
         setEntries(existingEntries);
       } else {
-        setEntries([createEmptyEntry(data.category.slug)]);
+        setEntries([createEmptyEntry(data.category.slug, data.category.formFields)]);
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Unable to load category details.');
@@ -84,11 +84,17 @@ export default function CategoryFormPage() {
   }, [loadDetails]);
 
   const formConfig = category ? CATEGORY_FORM_CONFIG[category.slug] : null;
-  const fields = formConfig?.fields || [
-    { name: 'achievementTitle', label: 'Title', type: 'text', required: true },
-    { name: 'date', label: 'Date', type: 'date', required: true },
-    { name: 'description', label: 'Description', type: 'textarea', required: true, fullWidth: true },
-  ];
+  const fields =
+    category?.formFields?.length > 0
+      ? category.formFields
+      : formConfig?.fields || [
+          { name: 'achievementTitle', label: 'Title', type: 'text', required: true },
+          { name: 'date', label: 'Date', type: 'date', required: true },
+          { name: 'description', label: 'Description', type: 'textarea', required: true, fullWidth: true },
+        ];
+  const allowGeneralDocuments = category?.allowSupportingDocuments !== false;
+  const generalDocumentLabel =
+    category?.documentLabel || formConfig?.documentLabel || 'Supporting Document';
 
   const handleFieldChange = (entryIdx, fieldName, value) => {
     setEntries((prev) =>
@@ -104,7 +110,7 @@ export default function CategoryFormPage() {
   };
 
   const handleAddEntry = () => {
-    setEntries((prev) => [...prev, createEmptyEntry(category.slug)]);
+    setEntries((prev) => [...prev, createEmptyEntry(category.slug, fields)]);
   };
 
   const handleRemoveEntry = (entryIdx) => {
@@ -115,7 +121,7 @@ export default function CategoryFormPage() {
     setEntries((prev) => prev.filter((_, idx) => idx !== entryIdx));
   };
 
-  const handleFileUpload = async (entryId, fileList) => {
+  const handleFileUpload = async (entryId, fileList, fieldName = '') => {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
 
@@ -132,22 +138,29 @@ export default function CategoryFormPage() {
 
     const formData = new FormData();
     formData.append('entryId', entryId);
+    if (fieldName) formData.append('fieldName', fieldName);
     files.forEach((f) => formData.append('files', f));
 
-    setUploadingEntryId(entryId);
+    setUploadingEntryId(fieldName ? `${entryId}:${fieldName}` : entryId);
     try {
       const { data } = await facultyApi.post(`/categories/${categoryId}/upload`, formData);
       const newDocs = data.documents || [];
       setDocuments((prev) => [...prev, ...newDocs]);
       setEntries((prev) =>
-        prev.map((entry) =>
-          entry.entryId === entryId
-            ? {
-                ...entry,
-                attachments: [...(entry.attachments || []), ...newDocs.map((d) => d._id)],
-              }
-            : entry
-        )
+        prev.map((entry) => {
+          if (entry.entryId !== entryId) return entry;
+          const newIds = newDocs.map((d) => d._id);
+          if (fieldName) {
+            return {
+              ...entry,
+              [fieldName]: [...(Array.isArray(entry[fieldName]) ? entry[fieldName] : []), ...newIds],
+            };
+          }
+          return {
+            ...entry,
+            attachments: [...(entry.attachments || []), ...newIds],
+          };
+        })
       );
       toast.success(data.message || 'Document uploaded.');
     } catch (err) {
@@ -162,14 +175,17 @@ export default function CategoryFormPage() {
       await facultyApi.delete(`/documents/${doc._id}`);
       setDocuments((prev) => prev.filter((d) => d._id !== doc._id));
       setEntries((prev) =>
-        prev.map((entry) =>
-          entry.entryId === doc.entryId
-            ? {
-                ...entry,
-                attachments: (entry.attachments || []).filter((id) => id !== doc._id),
-              }
-            : entry
-        )
+        prev.map((entry) => {
+          if (entry.entryId !== doc.entryId) return entry;
+          const updated = {
+            ...entry,
+            attachments: (entry.attachments || []).filter((id) => id !== doc._id),
+          };
+          if (doc.fieldName && Array.isArray(updated[doc.fieldName])) {
+            updated[doc.fieldName] = updated[doc.fieldName].filter((id) => id !== doc._id);
+          }
+          return updated;
+        })
       );
       toast.success('Document removed.');
     } catch (err) {
@@ -188,14 +204,29 @@ export default function CategoryFormPage() {
     const errs = {};
     entries.forEach((entry, idx) => {
       fields.forEach((field) => {
-        if (field.required && !String(entry[field.name] ?? '').trim()) {
-          errs[`${idx}.${field.name}`] = `${field.label} is required`;
-        }
-        if (field.type === 'url' && entry[field.name]?.trim()) {
-          try {
-            new URL(entry[field.name].trim());
-          } catch {
-            errs[`${idx}.${field.name}`] = 'Enter a valid URL starting with http:// or https://';
+        if (field.type === 'checkbox') {
+          const arr = Array.isArray(entry[field.name]) ? entry[field.name] : [];
+          if (field.required && arr.length === 0) {
+            errs[`${idx}.${field.name}`] = `Select at least one option for ${field.label}`;
+          }
+        } else if (field.type === 'file') {
+          const arr = Array.isArray(entry[field.name]) ? entry[field.name] : [];
+          const matchingDocs = documents.filter(
+            (d) => d.entryId === entry.entryId && d.fieldName === field.name
+          );
+          if (field.required && arr.length === 0 && matchingDocs.length === 0) {
+            errs[`${idx}.${field.name}`] = `Please upload a file for ${field.label}`;
+          }
+        } else {
+          if (field.required && !String(entry[field.name] ?? '').trim()) {
+            errs[`${idx}.${field.name}`] = `${field.label} is required`;
+          }
+          if (field.type === 'url' && entry[field.name]?.trim()) {
+            try {
+              new URL(entry[field.name].trim());
+            } catch {
+              errs[`${idx}.${field.name}`] = 'Enter a valid URL starting with http:// or https://';
+            }
           }
         }
       });
@@ -333,7 +364,7 @@ export default function CategoryFormPage() {
       {/* Entries List */}
       <div className="space-y-6">
         {entries.map((entry, entryIdx) => {
-          const entryDocs = documents.filter((d) => d.entryId === entry.entryId);
+          const entryDocs = documents.filter((d) => d.entryId === entry.entryId && !d.fieldName);
           return (
             <div
               key={entry.entryId || entryIdx}
@@ -345,7 +376,7 @@ export default function CategoryFormPage() {
                     Entry #{entryIdx + 1}
                   </span>
                   <h2 className="text-base font-semibold text-navy-900">
-                    {getEntryDisplayTitle(entry)}
+                    {getEntryDisplayTitle(entry, fields)}
                   </h2>
                 </div>
                 {canEdit && entries.length > 1 && (
@@ -363,12 +394,22 @@ export default function CategoryFormPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {fields.map((field) => {
                   const errMsg = validationErrors[`${entryIdx}.${field.name}`];
-                  const val = entry[field.name] ?? '';
+                  const val = entry[field.name] ?? (field.type === 'checkbox' || field.type === 'file' ? [] : '');
+                  const fieldDocs =
+                    field.type === 'file'
+                      ? documents.filter(
+                          (d) => d.entryId === entry.entryId && d.fieldName === field.name
+                        )
+                      : [];
 
                   return (
                     <div
                       key={field.name}
-                      className={field.fullWidth || field.type === 'textarea' ? 'sm:col-span-2' : ''}
+                      className={
+                        field.fullWidth || ['textarea', 'radio', 'checkbox', 'file'].includes(field.type)
+                          ? 'sm:col-span-2'
+                          : ''
+                      }
                     >
                       <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1.5">
                         {field.label}{' '}
@@ -383,12 +424,130 @@ export default function CategoryFormPage() {
                           className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20 disabled:bg-slate-100"
                         >
                           <option value="">Select {field.label}</option>
-                          {field.options.map((opt) => (
+                          {(field.options || []).map((opt) => (
                             <option key={opt} value={opt}>
                               {opt}
                             </option>
                           ))}
                         </select>
+                      ) : field.type === 'radio' ? (
+                        <div className="flex flex-wrap gap-2.5">
+                          {(field.options || []).map((opt) => {
+                            const checked = val === opt;
+                            return (
+                              <label
+                                key={opt}
+                                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs sm:text-sm cursor-pointer transition ${
+                                  checked
+                                    ? 'border-teal-600 bg-teal-50 text-teal-900 font-medium'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                } ${!canEdit ? 'opacity-70 cursor-not-allowed' : ''}`}
+                              >
+                                <input
+                                  type="radio"
+                                  name={`${entry.entryId}-${field.name}`}
+                                  value={opt}
+                                  checked={checked}
+                                  disabled={!canEdit}
+                                  onChange={() => handleFieldChange(entryIdx, field.name, opt)}
+                                  className="text-teal-600 focus:ring-teal-500"
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      ) : field.type === 'checkbox' ? (
+                        <div className="flex flex-wrap gap-2.5">
+                          {(field.options || []).map((opt) => {
+                            const selectedArr = Array.isArray(val) ? val : [];
+                            const checked = selectedArr.includes(opt);
+                            return (
+                              <label
+                                key={opt}
+                                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs sm:text-sm cursor-pointer transition ${
+                                  checked
+                                    ? 'border-teal-600 bg-teal-50 text-teal-900 font-medium'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                } ${!canEdit ? 'opacity-70 cursor-not-allowed' : ''}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={!canEdit}
+                                  onChange={() => {
+                                    const next = checked
+                                      ? selectedArr.filter((item) => item !== opt)
+                                      : [...selectedArr, opt];
+                                    handleFieldChange(entryIdx, field.name, next);
+                                  }}
+                                  className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      ) : field.type === 'file' ? (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                          {canEdit && (
+                            <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-dashed border-teal-500 bg-white hover:bg-teal-50 text-xs sm:text-sm font-medium text-teal-800 transition">
+                              <Upload className="w-4 h-4" />
+                              {uploadingEntryId === `${entry.entryId}:${field.name}`
+                                ? 'Uploading...'
+                                : 'Upload File(s) (PDF, JPG, PNG)'}
+                              <input
+                                type="file"
+                                multiple
+                                accept=".pdf,.jpg,.jpeg,.png"
+                                disabled={uploadingEntryId === `${entry.entryId}:${field.name}`}
+                                onChange={(e) => {
+                                  handleFileUpload(entry.entryId, e.target.files, field.name);
+                                  e.target.value = '';
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                          {fieldDocs.length > 0 ? (
+                            <div className="space-y-1.5">
+                              {fieldDocs.map((doc) => (
+                                <div
+                                  key={doc._id}
+                                  className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <FileText className="w-4 h-4 text-teal-600 shrink-0" />
+                                    <span className="truncate font-medium text-slate-700">
+                                      {doc.originalFileName}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewDoc(doc)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 text-navy-700 hover:bg-slate-200 font-medium"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                      Preview
+                                    </button>
+                                    {canEdit && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveDocument(doc)}
+                                        className="p-1 text-slate-400 hover:text-rose-600"
+                                      >
+                                        <X className="w-4 h-4" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="text-xs text-slate-400">No file uploaded for this question.</div>
+                          )}
+                        </div>
                       ) : field.type === 'textarea' ? (
                         <textarea
                           rows={3}
@@ -416,13 +575,14 @@ export default function CategoryFormPage() {
               </div>
 
               {/* Supporting Document Upload */}
-              <div className="pt-4 border-t border-slate-100">
-                <label className="block text-xs sm:text-sm font-semibold text-navy-900 mb-2">
-                  {formConfig?.documentLabel || 'Supporting Document'}
-                  <span className="ml-2 text-xs font-normal text-slate-500">
-                    (PDF, JPG, JPEG, PNG • Max 10 MB)
-                  </span>
-                </label>
+              {allowGeneralDocuments && (
+                <div className="pt-4 border-t border-slate-100">
+                  <label className="block text-xs sm:text-sm font-semibold text-navy-900 mb-2">
+                    {generalDocumentLabel}
+                    <span className="ml-2 text-xs font-normal text-slate-500">
+                      (PDF, JPG, JPEG, PNG • Max 10 MB)
+                    </span>
+                  </label>
 
                 {canEdit && (
                   <div className="flex items-center gap-3 mb-3">
@@ -483,10 +643,11 @@ export default function CategoryFormPage() {
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-slate-400">No supporting documents attached yet.</p>
-                )}
-              </div>
+                  ) : (
+                    <p className="text-xs text-slate-400">No supporting documents attached yet.</p>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

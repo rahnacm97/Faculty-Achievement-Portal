@@ -39,7 +39,10 @@ router.patch('/semesters/:id', adminManagementController.updateSemester);
 // Category & Department Management
 router.get('/categories', adminManagementController.listCategories);
 router.post('/categories', adminManagementController.createCategory);
+router.get('/categories/:id', adminManagementController.getCategoryById);
 router.patch('/categories/:id', adminManagementController.updateCategory);
+router.put('/categories/:id/form', adminManagementController.updateCategoryForm);
+router.post('/categories/:id/form/reset', adminManagementController.resetCategoryForm);
 
 router.get('/departments', adminManagementController.listDepartments);
 router.post('/departments', adminManagementController.createDepartment);

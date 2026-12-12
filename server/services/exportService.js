@@ -63,7 +63,7 @@ function flattenAchievementsToRows(achievements) {
           reviewStatus,
         });
       } else {
-        const summary = summarizeEntry(category.slug, entry);
+        const summary = summarizeEntry(category.slug, entry, category.formFields);
         rows.push({
           facultyName: faculty.facultyName || '',
           facultyId: faculty.facultyId || '',

@@ -276,7 +276,12 @@ exports.saveCategoryDraft = async (req, res, next) => {
       return res.status(403).json({ message: 'The submission window for this semester is closed.' });
     }
 
-    const validation = validateCategoryEntries(achievement.categoryId.slug, entries || [], true);
+    const validation = validateCategoryEntries(
+      achievement.categoryId.slug,
+      entries || [],
+      true,
+      achievement.categoryId.formFields
+    );
     if (!validation.valid) {
       return res.status(400).json({ message: validation.errors[0], errors: validation.errors });
     }
@@ -324,7 +329,12 @@ exports.submitCategory = async (req, res, next) => {
       return res.status(403).json({ message: 'The submission window for this semester is closed.' });
     }
 
-    const validation = validateCategoryEntries(achievement.categoryId.slug, entries || [], false);
+    const validation = validateCategoryEntries(
+      achievement.categoryId.slug,
+      entries || [],
+      false,
+      achievement.categoryId.formFields
+    );
     if (!validation.valid) {
       return res.status(400).json({
         message: validation.errors[0],
@@ -364,7 +374,7 @@ exports.uploadCategoryDocuments = async (req, res, next) => {
   try {
     const session = req.collectionSession;
     const { categoryId } = req.params;
-    const { entryId } = req.body;
+    const { entryId, fieldName = '' } = req.body;
 
     if (!entryId) {
       return res.status(400).json({ message: 'entryId is required to attach files.' });
@@ -406,6 +416,7 @@ exports.uploadCategoryDocuments = async (req, res, next) => {
         achievementId: achievement._id,
         categoryId: achievement.categoryId._id,
         entryId,
+        fieldName: String(fieldName || '').trim(),
         originalFileName: file.originalname,
         storedFileName: saved.storedFileName,
         fileType: file.mimetype,
@@ -453,11 +464,17 @@ exports.deleteDocument = async (req, res, next) => {
 
     if (achievement && Array.isArray(achievement.entries)) {
       achievement.entries = achievement.entries.map((entry) => {
-        if (entry.entryId === doc.entryId && Array.isArray(entry.attachments)) {
-          return {
-            ...entry,
-            attachments: entry.attachments.filter((id) => String(id) !== String(doc._id)),
-          };
+        if (entry.entryId === doc.entryId) {
+          const updated = { ...entry };
+          if (Array.isArray(updated.attachments)) {
+            updated.attachments = updated.attachments.filter((id) => String(id) !== String(doc._id));
+          }
+          if (doc.fieldName && Array.isArray(updated[doc.fieldName])) {
+            updated[doc.fieldName] = updated[doc.fieldName].filter(
+              (id) => String(id) !== String(doc._id)
+            );
+          }
+          return updated;
         }
         return entry;
       });
@@ -600,7 +617,7 @@ exports.getPreviousSemestersHistory = async (req, res, next) => {
         entryCount: Array.isArray(a.entries) ? a.entries.length : 0,
         entries: (a.entries || []).map((entry) => ({
           entryId: entry.entryId,
-          ...summarizeEntry(a.categoryId?.slug, entry),
+          ...summarizeEntry(a.categoryId?.slug, entry, a.categoryId?.formFields),
         })),
       });
     }

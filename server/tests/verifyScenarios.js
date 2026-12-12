@@ -623,7 +623,116 @@ async function runTests() {
     assert.ok(updatedCfg.data.semesters.some((s) => s.semesterLabel === '2027–28 Odd Semester'));
     console.log('✓ Scenario 9 passed');
 
-    console.log('\nALL 10 SCENARIOS PASSED SUCCESSFULLY!');
+    // SCENARIO 12: Admin customizes category questions (text, dropdown, choice, multiple choice, file upload)
+    const getCatRes = await request(baseUrl, `/api/admin/categories/${certCat._id}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(getCatRes.status, 200);
+    assert.ok(getCatRes.data.category.formFields.length >= 5);
+
+    const customFields = [
+      ...getCatRes.data.category.formFields,
+      { label: 'Delivery Mode', type: 'radio', required: true, options: ['Online', 'Offline'] },
+      { label: 'Skills Covered', type: 'checkbox', required: true, options: ['AI', 'Cloud', 'Security'] },
+      { label: 'Level', type: 'select', required: true, options: ['Beginner', 'Advanced'] },
+      { label: 'Additional Proof', type: 'file', required: true },
+    ];
+
+    const putFormRes = await request(baseUrl, `/api/admin/categories/${certCat._id}/form`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: {
+        allowSupportingDocuments: true,
+        documentLabel: 'Certificate Copy',
+        formFields: customFields,
+      },
+    });
+    assert.strictEqual(putFormRes.status, 200);
+    const savedFields = putFormRes.data.category.formFields;
+    const proofField = savedFields.find((f) => f.label === 'Additional Proof');
+    assert.ok(proofField && proofField.name === 'additional_proof');
+
+    // Faculty opens Even semester session (has certCat), tries submitting without required checkbox/file -> 400
+    const evenOpenRes = await request(baseUrl, '/api/public/sessions/open', {
+      method: 'POST',
+      body: { sessionId: evenSession.data.session._id },
+    });
+    assert.strictEqual(evenOpenRes.status, 200);
+    const evenToken = evenOpenRes.data.sessionToken;
+
+    const failCustomSubmit = await request(baseUrl, `/api/faculty/categories/${certCat._id}/submit`, {
+      method: 'POST',
+      headers: { 'X-Session-Token': evenToken },
+      body: {
+        entries: [
+          {
+            entryId: 'cert-1',
+            certificationName: 'AWS Cloud Architect',
+            issuingOrganization: 'AWS',
+            certificationId: 'AWS-991',
+            certificationDate: '2026-10-12',
+            delivery_mode: 'Online',
+            skills_covered: [],
+            level: 'Advanced',
+            additional_proof: [],
+          },
+        ],
+      },
+    });
+    assert.strictEqual(failCustomSubmit.status, 400);
+
+    // Upload file for custom file question (fieldName = additional_proof)
+    const customFileForm = new FormData();
+    customFileForm.append('entryId', 'cert-1');
+    customFileForm.append('fieldName', 'additional_proof');
+    customFileForm.append('files', new Blob([Buffer.from('%PDF-1.4 cert proof')], { type: 'application/pdf' }), 'cert.pdf');
+    const customUpRes = await request(baseUrl, `/api/faculty/categories/${certCat._id}/upload`, {
+      method: 'POST',
+      headers: { 'X-Session-Token': evenToken },
+      body: customFileForm,
+    });
+    assert.strictEqual(customUpRes.status, 201);
+    const customDocId = customUpRes.data.documents[0]._id;
+
+    // Submit valid custom entry
+    const okCustomSubmit = await request(baseUrl, `/api/faculty/categories/${certCat._id}/submit`, {
+      method: 'POST',
+      headers: { 'X-Session-Token': evenToken },
+      body: {
+        entries: [
+          {
+            entryId: 'cert-1',
+            certificationName: 'AWS Cloud Architect',
+            issuingOrganization: 'AWS',
+            certificationId: 'AWS-991',
+            certificationDate: '2026-10-12',
+            delivery_mode: 'Online',
+            skills_covered: ['Cloud', 'Security'],
+            level: 'Advanced',
+            additional_proof: [customDocId],
+          },
+        ],
+      },
+    });
+    assert.strictEqual(okCustomSubmit.status, 200);
+
+    // Verify Excel export includes multiple-choice answers
+    const customCsv = await request(baseUrl, `/api/admin/export/csv?categoryId=${certCat._id}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(customCsv.status, 200);
+    assert.ok(customCsv.data.toString('utf8').includes('Cloud, Security'));
+
+    // Reset category form back to default
+    const resetRes = await request(baseUrl, `/api/admin/categories/${certCat._id}/form/reset`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(resetRes.status, 200);
+    assert.strictEqual(resetRes.data.category.formFields.length, 5);
+    console.log('✓ Scenario 12 (Admin Custom Category Questions) passed');
+
+    console.log('\nALL 12 SCENARIOS PASSED SUCCESSFULLY!');
   } finally {
     await mongoose.connection.dropDatabase();
     await mongoose.disconnect();

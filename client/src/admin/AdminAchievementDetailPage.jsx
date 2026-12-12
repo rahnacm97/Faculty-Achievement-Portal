@@ -103,6 +103,8 @@ export default function AdminAchievementDetailPage() {
   const faculty = achievement.facultyId || {};
   const category = achievement.categoryId || {};
   const formCfg = CATEGORY_FORM_CONFIG[category.slug];
+  const displayFields =
+    category.formFields?.length > 0 ? category.formFields : formCfg?.fields || [];
 
   return (
     <div className="space-y-6">
@@ -176,22 +178,37 @@ export default function AdminAchievementDetailPage() {
               >
                 <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
                   <h3 className="text-sm font-bold text-navy-900">
-                    #{idx + 1}: {getEntryDisplayTitle(entry)}
+                    #{idx + 1}: {getEntryDisplayTitle(entry, displayFields)}
                   </h3>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
-                  {(formCfg?.fields || []).map((field) => (
-                    <div
-                      key={field.name}
-                      className={field.fullWidth || field.type === 'textarea' ? 'sm:col-span-2' : ''}
-                    >
-                      <span className="text-xs text-slate-400 block">{field.label}</span>
-                      <span className="font-medium text-slate-800 break-words">
-                        {entry[field.name] || '—'}
-                      </span>
-                    </div>
-                  ))}
+                  {displayFields.map((field) => {
+                    const rawVal = entry[field.name];
+                    const formattedVal =
+                      field.type === 'file'
+                        ? `${entryDocs.filter((d) => d.fieldName === field.name).length} file(s) attached`
+                        : Array.isArray(rawVal)
+                        ? rawVal.length > 0
+                          ? rawVal.join(', ')
+                          : '—'
+                        : rawVal || '—';
+                    return (
+                      <div
+                        key={field.name}
+                        className={
+                          field.fullWidth || ['textarea', 'checkbox', 'radio', 'file'].includes(field.type)
+                            ? 'sm:col-span-2'
+                            : ''
+                        }
+                      >
+                        <span className="text-xs text-slate-400 block">{field.label}</span>
+                        <span className="font-medium text-slate-800 break-words">
+                          {formattedVal}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* Documents */}

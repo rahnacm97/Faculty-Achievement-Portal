@@ -6,6 +6,7 @@ const AchievementCategory = require('../models/AchievementCategory');
 const Department = require('../models/Department');
 const env = require('./env');
 const { CATEGORIES_SEED, DEPARTMENTS_SEED } = require('../utils/categoryDefinitions');
+const { DEFAULT_CATEGORY_FORMS } = require('../utils/defaultCategoryForms');
 
 async function seedInitialData() {
   // 1. Seed initial Academic Year 2026–2027
@@ -41,13 +42,25 @@ async function seedInitialData() {
     );
   }
 
-  // 3. Seed 16 Achievement Categories idempotently
+  // 3. Seed 16 Achievement Categories idempotently (and backfill default formFields if empty)
   for (const cat of CATEGORIES_SEED) {
-    await AchievementCategory.updateOne(
-      { slug: cat.slug },
-      { $setOnInsert: { ...cat, isActive: true } },
-      { upsert: true }
-    );
+    const defaultForm = DEFAULT_CATEGORY_FORMS[cat.slug] || { documentLabel: 'Supporting Document', fields: [] };
+    const existing = await AchievementCategory.findOne({ slug: cat.slug });
+    if (!existing) {
+      await AchievementCategory.create({
+        ...cat,
+        isActive: true,
+        allowSupportingDocuments: true,
+        documentLabel: defaultForm.documentLabel,
+        formFields: defaultForm.fields,
+      });
+    } else if (!existing.formFields || existing.formFields.length === 0) {
+      existing.formFields = defaultForm.fields;
+      if (!existing.documentLabel) {
+        existing.documentLabel = defaultForm.documentLabel;
+      }
+      await existing.save();
+    }
   }
 
   // 4. Seed Departments idempotently

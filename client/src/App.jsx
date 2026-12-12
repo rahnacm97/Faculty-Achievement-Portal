@@ -27,6 +27,7 @@ import AdminAchievementDetailPage from './admin/AdminAchievementDetailPage';
 import AdminReportsPage from './admin/AdminReportsPage';
 import AdminAcademicYearsPage from './admin/AdminAcademicYearsPage';
 import AdminCategoriesPage from './admin/AdminCategoriesPage';
+import AdminCategoryFormBuilderPage from './admin/AdminCategoryFormBuilderPage';
 
 export default function App() {
   return (
@@ -103,6 +104,7 @@ export default function App() {
               <Route path="reports" element={<AdminReportsPage />} />
               <Route path="academic-years" element={<AdminAcademicYearsPage />} />
               <Route path="categories" element={<AdminCategoriesPage />} />
+              <Route path="categories/:id/form" element={<AdminCategoryFormBuilderPage />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

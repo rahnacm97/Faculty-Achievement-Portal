@@ -265,23 +265,26 @@ export const CATEGORY_FORM_CONFIG = {
   },
 };
 
-export function createEmptyEntry(slug) {
+export function createEmptyEntry(slug, formFields = null) {
   const cfg = CATEGORY_FORM_CONFIG[slug];
+  const fields = Array.isArray(formFields) && formFields.length > 0 ? formFields : cfg?.fields || [];
   const entryId =
     typeof crypto !== 'undefined' && crypto.randomUUID
       ? crypto.randomUUID()
       : `entry-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   const entry = { entryId, attachments: [] };
-  if (cfg) {
-    cfg.fields.forEach((f) => {
-      entry[f.name] = '';
-    });
-  }
+  fields.forEach((f) => {
+    entry[f.name] = f.type === 'checkbox' || f.type === 'file' ? [] : '';
+  });
   return entry;
 }
 
-export function getEntryDisplayTitle(entry = {}) {
+export function getEntryDisplayTitle(entry = {}, formFields = []) {
+  const firstTextKey = Array.isArray(formFields)
+    ? formFields.find((f) => ['text', 'textarea'].includes(f.type))?.name
+    : null;
+
   return (
     entry.paperTitle ||
     entry.achievementTitle ||
@@ -296,6 +299,7 @@ export function getEntryDisplayTitle(entry = {}) {
     entry.researchTitle ||
     entry.contributionTitle ||
     entry.topic ||
+    (firstTextKey && entry[firstTextKey]) ||
     'Achievement Entry'
   );
 }

@@ -381,7 +381,7 @@ exports.getFacultySubmissionsByFacultyId = async (req, res, next) => {
         entryCount: Array.isArray(a.entries) ? a.entries.length : 0,
         entries: (a.entries || []).map((entry) => ({
           ...entry,
-          _summary: summarizeEntry(a.categoryId?.slug, entry),
+          _summary: summarizeEntry(a.categoryId?.slug, entry, a.categoryId?.formFields),
         })),
         documents: achDocs,
       });

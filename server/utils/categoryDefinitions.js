@@ -286,16 +286,77 @@ const CATEGORY_ENTRY_SCHEMAS = {
   }),
 };
 
-function validateCategoryEntries(slug, entries, isDraft = false) {
+function validateDynamicFormEntries(formFields, entries, isDraft) {
+  if (isDraft) {
+    const normalized = entries.map((entry, idx) => ({
+      ...entry,
+      entryId: entry?.entryId || `draft-${Date.now()}-${idx}`,
+      attachments: Array.isArray(entry?.attachments) ? entry.attachments : [],
+    }));
+    return { valid: true, data: normalized };
+  }
+
+  const errors = [];
+  const parsedEntries = entries.map((entry, index) => {
+    const clean = {
+      ...entry,
+      entryId: entry?.entryId || `entry-${Date.now()}-${index}`,
+      attachments: Array.isArray(entry?.attachments) ? entry.attachments : [],
+    };
+
+    for (const field of formFields) {
+      const val = clean[field.name];
+      if (field.type === 'checkbox') {
+        const arr = Array.isArray(val) ? val : [];
+        if (field.required && arr.length === 0) {
+          errors.push(`Entry ${index + 1}: Please select at least one option for ${field.label}`);
+        }
+        clean[field.name] = arr;
+      } else if (field.type === 'file') {
+        const arr = Array.isArray(val) ? val : [];
+        if (field.required && arr.length === 0) {
+          errors.push(`Entry ${index + 1}: Please upload a file for ${field.label}`);
+        }
+        clean[field.name] = arr;
+      } else {
+        const strVal = val === undefined || val === null ? '' : String(val).trim();
+        if (field.required && !strVal) {
+          errors.push(`Entry ${index + 1}: ${field.label} is required`);
+        }
+        if (field.type === 'url' && strVal) {
+          try {
+            new URL(strVal);
+          } catch {
+            errors.push(`Entry ${index + 1}: ${field.label} must be a valid URL`);
+          }
+        }
+        clean[field.name] = strVal;
+      }
+    }
+    return clean;
+  });
+
+  if (errors.length > 0) {
+    return { valid: false, errors };
+  }
+  return { valid: true, data: parsedEntries };
+}
+
+function validateCategoryEntries(slug, entries, isDraft = false, formFields = null) {
   if (!Array.isArray(entries)) {
     return { valid: false, errors: ['Entries must be an array'] };
   }
   if (!isDraft && entries.length === 0) {
     return { valid: false, errors: ['At least one achievement entry is required before submitting'] };
   }
+
+  // Prefer Admin-configured dynamic formFields on AchievementCategory when available
+  if (Array.isArray(formFields) && formFields.length > 0) {
+    return validateDynamicFormEntries(formFields, entries, isDraft);
+  }
+
   const schema = CATEGORY_ENTRY_SCHEMAS[slug];
   if (!schema) {
-    // Fallback validation for admin-added custom categories
     if (!isDraft) {
       const hasEmpty = entries.some((e) => !e || Object.keys(e).length === 0);
       if (hasEmpty) return { valid: false, errors: ['Entries cannot be empty'] };
@@ -304,7 +365,6 @@ function validateCategoryEntries(slug, entries, isDraft = false) {
   }
 
   if (isDraft) {
-    // For drafts, allow partial fields but ensure every entry has an entryId and clean object shape
     const normalized = entries.map((entry, idx) => ({
       ...entry,
       entryId: entry?.entryId || `draft-${Date.now()}-${idx}`,
@@ -331,7 +391,11 @@ function validateCategoryEntries(slug, entries, isDraft = false) {
   return { valid: true, data: parsedEntries };
 }
 
-function summarizeEntry(slug, entry = {}) {
+function summarizeEntry(slug, entry = {}, formFields = []) {
+  const firstTextKey = Array.isArray(formFields)
+    ? formFields.find((f) => ['text', 'textarea'].includes(f.type))?.name
+    : null;
+
   const title =
     entry.paperTitle ||
     entry.achievementTitle ||
@@ -346,6 +410,7 @@ function summarizeEntry(slug, entry = {}) {
     entry.researchTitle ||
     entry.contributionTitle ||
     entry.topic ||
+    (firstTextKey && entry[firstTextKey]) ||
     'Untitled Achievement';
 
   const date =
@@ -360,10 +425,23 @@ function summarizeEntry(slug, entry = {}) {
     entry.dateOrDuration ||
     '';
 
+  const labelMap = new Map((formFields || []).map((f) => [f.name, f.label]));
+  const fileFieldNames = new Set((formFields || []).filter((f) => f.type === 'file').map((f) => f.name));
+
   const ignoreKeys = new Set(['entryId', 'attachments']);
   const details = Object.entries(entry)
-    .filter(([k, v]) => !ignoreKeys.has(k) && v !== undefined && v !== null && String(v).trim() !== '')
-    .map(([k, v]) => `${k.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase())}: ${v}`)
+    .filter(([k, v]) => {
+      if (ignoreKeys.has(k) || fileFieldNames.has(k)) return false;
+      if (Array.isArray(v)) return v.length > 0;
+      return v !== undefined && v !== null && String(v).trim() !== '';
+    })
+    .map(([k, v]) => {
+      const label =
+        labelMap.get(k) ||
+        k.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase());
+      const formatted = Array.isArray(v) ? v.join(', ') : v;
+      return `${label}: ${formatted}`;
+    })
     .join(' | ');
 
   return { title, date, details };

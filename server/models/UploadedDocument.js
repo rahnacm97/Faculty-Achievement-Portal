@@ -26,6 +26,11 @@ const uploadedDocumentSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    fieldName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     originalFileName: {
       type: String,
       required: true,

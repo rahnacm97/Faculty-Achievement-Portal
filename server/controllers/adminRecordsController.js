@@ -68,7 +68,7 @@ exports.getDashboardStats = async (req, res, next) => {
       Faculty.countDocuments(),
       Achievement.find(baseFilter)
         .populate('facultyId', 'facultyName facultyId department designation')
-        .populate('categoryId', 'categoryName slug')
+        .populate('categoryId', 'categoryName slug formFields')
         .populate('semesterId', 'semesterLabel')
         .populate('academicYearId', 'yearLabel')
         .sort({ updatedAt: -1 })
@@ -392,7 +392,7 @@ exports.exportExcel = async (req, res, next) => {
       .populate('facultyId', 'facultyName facultyId designation department email')
       .populate('academicYearId', 'yearLabel')
       .populate('semesterId', 'semesterLabel')
-      .populate('categoryId', 'categoryName slug')
+      .populate('categoryId', 'categoryName slug formFields')
       .sort({ updatedAt: -1 })
       .lean();
 
@@ -413,7 +413,7 @@ exports.exportCsv = async (req, res, next) => {
       .populate('facultyId', 'facultyName facultyId designation department email')
       .populate('academicYearId', 'yearLabel')
       .populate('semesterId', 'semesterLabel')
-      .populate('categoryId', 'categoryName slug')
+      .populate('categoryId', 'categoryName slug formFields')
       .sort({ updatedAt: -1 })
       .lean();
 
@@ -433,7 +433,7 @@ exports.exportZip = async (req, res, next) => {
     const achievements = await Achievement.find(filter)
       .populate('facultyId', 'facultyName facultyId department')
       .populate('semesterId', 'semesterLabel')
-      .populate('categoryId', 'categoryName slug')
+      .populate('categoryId', 'categoryName slug formFields')
       .lean();
 
     const achIds = achievements.map((a) => a._id);
