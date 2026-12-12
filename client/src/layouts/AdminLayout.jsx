@@ -52,12 +52,16 @@ export default function AdminLayout() {
       >
         <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
           <Link to="/admin" className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-teal-500/20 border border-teal-400/30 flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5 text-teal-300" />
+            <div className="w-9 h-9 rounded-lg bg-white p-1 flex items-center justify-center shrink-0">
+              <img
+                src="/presidency-logo.png"
+                alt="Presidency University"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div>
               <div className="text-sm font-bold text-white leading-tight">Admin Console</div>
-              <div className="text-[11px] text-slate-400">Faculty Achievement Portal</div>
+              <div className="text-[11px] text-indigo-200/80">Presidency University</div>
             </div>
           </Link>
           <button

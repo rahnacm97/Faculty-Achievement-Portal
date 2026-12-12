@@ -35,10 +35,22 @@ export default function AdminLoginPage() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md rounded-3xl bg-white border border-slate-200 p-8 shadow-sm">
-        <div className="w-12 h-12 rounded-2xl bg-navy-700 text-teal-300 flex items-center justify-center mb-5">
-          <ShieldCheck className="w-6 h-6" />
+        <div className="flex items-center gap-3 mb-5">
+          <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 p-1.5 flex items-center justify-center shrink-0">
+            <img
+              src="/presidency-logo.png"
+              alt="Presidency University"
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider text-navy-700">
+              Presidency University
+            </div>
+            <div className="text-xs text-slate-500">Faculty Achievement Portal</div>
+          </div>
         </div>
-        <h1 className="text-2xl font-bold text-navy-900">Administrator Sign In</h1>
+        <h1 className="text-xl font-bold text-navy-900">Administrator Sign In</h1>
         <p className="mt-1 text-sm text-slate-500">
           Protected access for IQAC &amp; institutional administrators only.
         </p>

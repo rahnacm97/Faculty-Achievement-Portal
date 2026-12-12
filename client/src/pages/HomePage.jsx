@@ -40,58 +40,71 @@ export default function HomePage() {
     config.academicYears?.map((y) => y.yearLabel).join(', ') || '2026–2027';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
       {/* Hero Section */}
-      <div className="rounded-3xl bg-gradient-to-br from-navy-800 via-navy-700 to-teal-800 text-white p-8 sm:p-12 shadow-sm border border-navy-900/10">
-        <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-teal-200 text-xs font-medium mb-5">
-            <Sparkles className="w-3.5 h-3.5" />
-            No Login or Registration Required • Active Years: {activeYearsLabel}
+      <div className="rounded-2xl bg-gradient-to-r from-navy-900 via-navy-700 to-navy-600 text-white p-6 sm:p-8 shadow-sm border border-navy-800">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="max-w-2xl">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-indigo-100 text-[11px] font-medium mb-3.5">
+              <Sparkles className="w-3 h-3 text-teal-300" />
+              No Login Required • Active Years: {activeYearsLabel}
+            </div>
+
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug text-white">
+              FACULTY ACHIEVEMENT COLLECTION PORTAL
+            </h1>
+            <p className="mt-1.5 text-sm sm:text-base font-medium text-indigo-200">
+              Academic Year Wise Data Collection | Odd &amp; Even Semester
+            </p>
+            <p className="mt-3 text-xs sm:text-sm text-slate-200/95 leading-relaxed">
+              Submit your semester-wise academic, research, innovation, and institutional
+              achievements through a streamlined, category-by-category portal. Select only relevant
+              categories, upload supporting documents, and view or edit anytime.
+            </p>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Link
+                to="/collect/details"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-navy-900 font-semibold text-xs sm:text-sm transition shadow-xs"
+              >
+                Start New Collection
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+
+              <Link
+                to="/my-submissions"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-medium text-xs sm:text-sm transition"
+              >
+                <KeyRound className="w-4 h-4 text-teal-300" />
+                View / Edit Submitted Details
+              </Link>
+
+              {sessionToken && (
+                <Link
+                  to="/dashboard"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-navy-900 hover:bg-slate-100 font-semibold text-xs sm:text-sm transition"
+                >
+                  Continue Active Session ({dashboardData?.session?.referenceId || 'Dashboard'})
+                </Link>
+              )}
+            </div>
           </div>
 
-          <h1 className="text-2xl sm:text-4xl font-bold tracking-tight leading-tight">
-            FACULTY ACHIEVEMENT COLLECTION PORTAL
-          </h1>
-          <p className="mt-3 text-base sm:text-xl font-medium text-teal-200">
-            Academic Year Wise Data Collection | Odd &amp; Even Semester
-          </p>
-          <p className="mt-4 text-sm sm:text-base text-slate-200 leading-relaxed max-w-2xl">
-            Submit your semester-wise academic, research, innovation, and institutional achievements
-            through a streamlined, category-by-category portal. Select only the categories relevant
-            to you, upload supporting documents, and save drafts anytime.
-          </p>
-
-          <div className="mt-8 flex flex-wrap items-center gap-3.5">
-            <Link
-              to="/collect/details"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-teal-500 hover:bg-teal-400 text-navy-900 font-semibold text-sm transition shadow-sm"
-            >
-              Start New Collection
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-
-            <Link
-              to="/my-submissions"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white font-medium text-sm transition"
-            >
-              <KeyRound className="w-4 h-4 text-teal-200" />
-              View / Edit Submitted Details
-            </Link>
-
-            {sessionToken && (
-              <Link
-                to="/dashboard"
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white text-navy-900 hover:bg-slate-100 font-semibold text-sm transition"
-              >
-                Continue Active Session ({dashboardData?.session?.referenceId || 'Dashboard'})
-              </Link>
-            )}
+          <div className="hidden lg:flex flex-col items-center justify-center rounded-2xl bg-white px-6 py-4 shadow-sm border border-indigo-100 shrink-0">
+            <img
+              src="/presidency-logo.png"
+              alt="Presidency University"
+              className="w-24 h-24 object-contain"
+            />
+            <span className="mt-2 text-[11px] font-bold tracking-wide uppercase text-navy-800">
+              Presidency University
+            </span>
           </div>
         </div>
       </div>
 
       {/* How It Works */}
-      <div className="mt-12">
+      <div className="mt-9">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
           <div>
             <h2 className="text-lg sm:text-xl font-bold text-navy-900">
